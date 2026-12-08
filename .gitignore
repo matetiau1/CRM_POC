@@ -4,5 +4,6 @@ dist/
 *.log
 npm-debug.log*
 *.bak
+*.map
 SPEC.md
 STATUS.md
