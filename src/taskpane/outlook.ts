@@ -355,7 +355,8 @@ function karta(t: Ticket): HTMLElement {
   head.appendChild(r1);
 
   const r2 = el("div", "crm-row");
-  r2.appendChild(zIkona("crm-opiekun", "sluchawki", t.opiekun || "—", "Obsługujący").w);
+  const opiekunIkona = zIkona("crm-opiekun", "sluchawki", t.opiekun || "—", "Obsługujący");
+  r2.appendChild(opiekunIkona.w);
   head.appendChild(r2);
 
   // skrót do pełnego widoku firmy
@@ -400,6 +401,7 @@ function karta(t: Ticket): HTMLElement {
 
   const odswiezNaglowek = () => {
     czasEtykieta.textContent = t.czas ? `${t.czas} h` : "—";
+    opiekunIkona.txt.textContent = t.opiekun || "—";
     ustawLock();
     ustawChip();
     card.style.borderLeftColor = KOLOR_STATUSU[t.status] ?? kolor;
@@ -427,7 +429,42 @@ function szczegoly(t: Ticket, poZapisie: () => void): HTMLElement {
 
   const info = el("div", "crm-meta");
   if (t.osobaMail) info.appendChild(el("div", undefined, `Kontakt: ${t.osobaMail}`));
-  if (t.opiekunMail) info.appendChild(el("div", undefined, `Opiekun: ${t.opiekunMail}`));
+
+  // zmiana opiekuna - tylko obecny opiekun lub admin (jak przy Usun), reszta widzi sam wybor nieaktywny
+  const opiekunWiersz = el("div", "crm-opiekun-wiersz");
+  opiekunWiersz.appendChild(el("span", undefined, "Opiekun: "));
+  const opiekunSelect = document.createElement("select");
+  opiekunSelect.className = "crm-select";
+  opiekunSelect.disabled = true;
+  opiekunWiersz.appendChild(opiekunSelect);
+  info.appendChild(opiekunWiersz);
+
+  let serwisanciOpiekun: Awaited<ReturnType<typeof getSerwisanci>> = [];
+  const wczytajOpiekuna = async () => {
+    try {
+      serwisanciOpiekun = await getSerwisanci();
+    } catch {
+      serwisanciOpiekun = [];
+    }
+    opiekunSelect.innerHTML = "";
+    let dopasowano = false;
+    serwisanciOpiekun.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.mail;
+      opt.textContent = s.nazwa;
+      if (s.mail === t.opiekunMail) { opt.selected = true; dopasowano = true; }
+      opiekunSelect.appendChild(opt);
+    });
+    if (!dopasowano && t.opiekunMail) {
+      const opt = document.createElement("option");
+      opt.value = t.opiekunMail;
+      opt.textContent = t.opiekun || t.opiekunMail;
+      opt.selected = true;
+      opiekunSelect.insertBefore(opt, opiekunSelect.firstChild);
+    }
+  };
+  void wczytajOpiekuna();
+
   info.appendChild(el("div", undefined, `Ostatnia zmiana: ${formatData(t.modified)}`));
   box.appendChild(info);
 
@@ -497,9 +534,13 @@ function szczegoly(t: Ticket, poZapisie: () => void): HTMLElement {
   usun.title = "Usuń zgłoszenie";
   usun.hidden = true;
   pasek.insertBefore(usun, komunikat);
+  let moznaZmienicOpiekuna = false;
   void getMojMail().then((m) => {
     const ja = m.trim().toLowerCase();
-    usun.hidden = !(ja === ADMIN_KONTAKTOW || (!!t.opiekunMail && ja === t.opiekunMail));
+    const moznaEdytowac = ja === ADMIN_KONTAKTOW || (!!t.opiekunMail && ja === t.opiekunMail);
+    usun.hidden = !moznaEdytowac;
+    moznaZmienicOpiekuna = moznaEdytowac;
+    opiekunSelect.disabled = !moznaEdytowac;
   }, () => undefined);
   usun.onclick = () => {
     ostrzezenie.innerHTML = "";
@@ -542,6 +583,7 @@ function szczegoly(t: Ticket, poZapisie: () => void): HTMLElement {
     }
 
     zapisz.disabled = true;
+    opiekunSelect.disabled = true;
     komunikat.textContent = "Zapisywanie...";
     komunikat.className = "crm-komunikat";
     try {
@@ -560,11 +602,26 @@ function szczegoly(t: Ticket, poZapisie: () => void): HTMLElement {
         pola.StatusTicket = "W toku";
       }
 
+      // zmiana opiekuna - tylko gdy wybrano kogos innego niz obecny
+      const nowyOpiekunMail = opiekunSelect.value;
+      if (nowyOpiekunMail && nowyOpiekunMail !== t.opiekunMail) {
+        const wybrany = serwisanciOpiekun.find((s) => s.mail === nowyOpiekunMail);
+        pola.MailCreator = nowyOpiekunMail;
+        pola.Dodatkowy_opiekun = wybrany?.nazwa ?? nowyOpiekunMail;
+        let opiekunId = wybrany?.siteId ?? null;
+        if (opiekunId === null) opiekunId = await getSiteUserId(nowyOpiekunMail).catch(() => null);
+        if (opiekunId !== null) pola["Opiekun_supportuLookupId"] = String(opiekunId);
+      }
+
       const wynik = await updateTicketFields(t.id, pola, t.etag);
       t.opis = ta.value;
       t.czas = g;
       t.zamkniete = zamkniete.checked;
       if (pola.StatusTicket) t.status = pola.StatusTicket as Ticket["status"];
+      if (pola.MailCreator) {
+        t.opiekunMail = String(pola.MailCreator);
+        t.opiekun = String(pola.Dodatkowy_opiekun ?? t.opiekun);
+      }
       t.etag = String((wynik as any)["@odata.etag"] ?? t.etag);
       poZapisie();
       komunikat.textContent = "Zapisano";
@@ -574,6 +631,7 @@ function szczegoly(t: Ticket, poZapisie: () => void): HTMLElement {
       komunikat.className = "crm-komunikat crm-blad";
     } finally {
       zapisz.disabled = false;
+      opiekunSelect.disabled = !moznaZmienicOpiekuna;
       ostrzezenie.style.display = "none";
     }
   };

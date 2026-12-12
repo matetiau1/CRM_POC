@@ -495,6 +495,26 @@ button { -webkit-tap-highlight-color: transparent; }
   margin-bottom: 10px;
 }
 
+.crm-opiekun-wiersz {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.crm-opiekun-wiersz .crm-select {
+  width: auto;
+  min-height: auto;
+  min-width: 0;
+  margin-bottom: 0;
+  padding: 2px 24px 2px 8px;
+  font-size: inherit;
+}
+.crm-opiekun-wiersz .crm-select:disabled {
+  border-color: transparent;
+  background-color: transparent;
+  padding-left: 0;
+  color: inherit;
+}
+
 .crm-label {
   display: block;
   font-size: var(--crm-t-mikro);
