@@ -1076,6 +1076,43 @@ button { -webkit-tap-highlight-color: transparent; }
   50%      { opacity: .4; }
 }
 
+/* plansza oczekiwania w trybie pisania - srodek panelu, szklana kula */
+.crm-czeka {
+  min-height: 60vh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 0 24px; text-align: center;
+}
+.crm-czeka-tekst { font-size: var(--crm-t-mikro); color: var(--crm-tekst-3); font-weight: 600; line-height: 1.5; }
+.crm-czeka-logo { width: min(280px, 85%); }
+.crm-mesh { width: 100%; height: auto; display: block; }
+/* oczekiwanie na przeplyw HTTP (zgloszenie, oferta): maly logotyp nad licznikiem */
+.crm-komunikat.crm-czeka-flow { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; text-align: center; }
+.crm-czeka-flow .crm-czeka-logo { width: 150px; }
+.crm-mesh-baza > * { fill: #00A650; fill-opacity: .10; }
+.crm-mesh-siatka line {
+  stroke: #00A650; stroke-width: .9; stroke-dasharray: 1; stroke-dashoffset: 0;
+  animation: crm-siatka-linia 6s ease-in-out infinite backwards; animation-delay: var(--d);
+}
+.crm-mesh-siatka circle {
+  fill: #00A650; transform-box: fill-box; transform-origin: center;
+  animation: crm-siatka-wezel 6s ease-in-out infinite backwards; animation-delay: var(--d);
+}
+/* petla 6 s: rysuje sie, trzyma, gasnie; to samo opoznienie --d daje fale od lewej do prawej przy wejsciu i wyjsciu */
+@keyframes crm-siatka-linia {
+  0%   { stroke-dashoffset: 1; opacity: 1; }
+  12%  { stroke-dashoffset: 0; opacity: 1; }
+  68%  { stroke-dashoffset: 0; opacity: 1; }
+  84%  { stroke-dashoffset: 0; opacity: 0; }
+  100% { stroke-dashoffset: 1; opacity: 0; }
+}
+@keyframes crm-siatka-wezel {
+  0%   { opacity: 0; transform: scale(0); }
+  8%   { opacity: 1; transform: scale(1); }
+  68%  { opacity: 1; transform: scale(1); }
+  84%  { opacity: 0; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0); }
+}
+
 /* 17e. zapis - crm-zapisano na .crm-card po udanym PATCH, zdejmij po 700 ms */
 @keyframes crm-potwierdz {
   0%   { box-shadow: 0 0 0 0 rgba(16, 124, 16, .40); }
@@ -2587,7 +2624,7 @@ button { -webkit-tap-highlight-color: transparent; }
   }
   .crm-card, .crm-firma-card, .crm-kontakt-card, .crm-kafel, .crm-nota,
   .crm-szkolenie, .crm-detale, .crm-ostrzezenie, .crm-komunikat,
-  .crm-nota-usun, .crm-blysk, .crm-status.crm-laduje,
+  .crm-nota-usun, .crm-blysk, .crm-status.crm-laduje, .crm-mesh-siatka line, .crm-mesh-siatka circle,
   .crm-card.crm-zapisano, .crm-card.crm-blad-walidacji {
     animation: none !important;
   }

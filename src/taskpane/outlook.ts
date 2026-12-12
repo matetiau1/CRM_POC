@@ -22,6 +22,8 @@ import {
   pasekTerminu, ikonaAkcji, poleFormularza, chipyWyboru,
 } from "./ui";
 import { getPowrotDoSupportu, setPowrotDoSupportu } from "./stan";
+import { trybMaila, adresyPisania, obserwujAdresatow } from "./tryb";
+import { logoZSiatka } from "./siatka";
 
 // ---------------------------------------------------------------- start
 
@@ -44,6 +46,7 @@ Office.onReady((info) => {
   };
 
   Office.context.mailbox.addHandlerAsync(Office.EventType.ItemChanged, () => {
+    if (trybMaila() === "pisanie") return void startPisania();
     if (widok === "zgloszenia") void pokazZgloszenia();
     if (widok === "szanse") {
       szanseRodzaj = "Sprzedaż";
@@ -53,6 +56,20 @@ Office.onReady((info) => {
 
   void start();
 });
+
+/** Pisanie maila: plansza szans firmy adresata, odswiezana przy zmianie Do/DW. */
+let adresFirmyPisania: string | null = null; // adres, z ktorego znaleziono pokazana firme
+
+function startPisania() {
+  szanseRodzaj = "Sprzedaż";
+  obserwujAdresatow(async () => {
+    if (widok !== "szanse") return;
+    // shortcut: dopisanie osoby do pokazanej firmy nie przeladowuje planszy; wstawienie kogos przed nia - tak
+    if (adresFirmyPisania && (await adresyPisania()).includes(adresFirmyPisania)) return;
+    void pokazSzanse();
+  });
+  return pokazSzanse();
+}
 
 /** Handlowiec (MEScoStaff.Email) we wlasnej skrzynce startuje od szans firmy nadawcy. */
 async function start() {
@@ -66,6 +83,7 @@ async function start() {
   document.getElementById("nav-szanse")!.hidden = !handlowiec;
   document.querySelector(".crm-dol")!.classList.toggle("crm-dol-5", handlowiec);
 
+  if (trybMaila() === "pisanie") return startPisania();
   const supportowa = await czySkrzynkaSupportu(Office.context.mailbox.item as Office.MessageRead);
   if (handlowiec && !supportowa) return pokazSzanse();
   return pokazZgloszenia();
@@ -629,16 +647,23 @@ function wynikZgloszenia(miejsce: HTMLElement, ok: boolean, tytul: string, szcze
   miejsce.appendChild(d);
 }
 
-/** Licznik sekund w komunikacie, dopoki przeplyw nie odpowie. Zwraca funkcje zatrzymujaca. */
+/** Logo z animowana siatka i licznik sekund w komunikacie, dopoki przeplyw nie odpowie. Zwraca funkcje zatrzymujaca. */
 function czekanieNaPrzeplyw(komunikat: HTMLElement, co = "Zakładanie zgłoszenia, czekam na przepływ"): () => void {
   const t0 = Date.now();
+  komunikat.className = "crm-komunikat crm-czeka-flow";
+  const logo = el("div", "crm-czeka-logo");
+  const tekst = el("div");
+  komunikat.replaceChildren(logo, tekst);
   const pokaz = () => {
-    komunikat.textContent = `${co}… ${Math.round((Date.now() - t0) / 1000)} s`;
-    komunikat.className = "crm-komunikat";
+    tekst.textContent = `${co}… ${Math.round((Date.now() - t0) / 1000)} s`;
   };
   pokaz();
+  logoZSiatka(logo);
   const t = setInterval(pokaz, 1000);
-  return () => clearInterval(t);
+  return () => {
+    clearInterval(t);
+    komunikat.replaceChildren();
+  };
 }
 
 async function panelNowego() {
@@ -1692,15 +1717,25 @@ async function pokazSzanse() {
   root().innerHTML = "";
 
   const item = Office.context.mailbox.item as Office.MessageRead;
+  const pisanie = trybMaila() === "pisanie";
+  if (pisanie) adresFirmyPisania = null;
   const nadawca = (item?.from?.emailAddress ?? "").toLowerCase();
   const s = status("Szukanie firmy klienta...");
-  if (!nadawca) {
+  if (!pisanie && !nadawca) {
     s.textContent = "Wybierz wiadomość, aby zobaczyć szanse firmy klienta.";
     return;
   }
-  // mail wyslany z MESco - firma klienta z odbiorcow
-  const adresy = adresyKlienta(item);
+  // pisanie: adresaci Do/DW bez MESco; odczyt: nadawca, a przy mailu z MESco odbiorcy
+  const adresy = pisanie ? (await adresyPisania()).filter((a) => !zMESco(a)) : adresyKlienta(item);
+  if (wywolanie !== pokazSzansLicznik) return;
   if (!adresy.length) {
+    if (pisanie) {
+      s.className = "crm-czeka";
+      const logo = el("div", "crm-czeka-logo");
+      s.replaceChildren(logo, el("div", "crm-czeka-tekst", "Zacznij pisać do klienta — pokażę tu, nad czym z nim pracujesz"));
+      logoZSiatka(logo);
+      return;
+    }
     s.textContent = "W tym mailu są tylko adresy MESco — brak klienta do pokazania.";
     return;
   }
@@ -1709,7 +1744,10 @@ async function pokazSzanse() {
     let c: Company | null = null;
     for (const a of adresy) {
       c = await firmaNadawcy(a);
-      if (c) break;
+      if (c) {
+        if (pisanie) adresFirmyPisania = a;
+        break;
+      }
     }
     if (wywolanie !== pokazSzansLicznik || widok !== "szanse") return;
     if (!c) {
