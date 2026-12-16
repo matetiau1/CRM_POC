@@ -73,6 +73,8 @@ module.exports = async (env, options) => {
           // rejestr organizacji (tylko adresy witryn) i konfiguracja hostingu
           { from: "tenants/*.json", to: "tenants/[name][ext]", noErrorOnMissing: true },
           { from: "staticwebapp.config.json", to: "[name][ext]", noErrorOnMissing: true },
+          // Azure Static Web Apps wymaga index.html w katalogu wdrozenia
+          { from: "public/index.html", to: "index.html" },
           {
             from: "manifest*.xml",
             to: "[name]" + "[ext]",
