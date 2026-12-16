@@ -3,6 +3,26 @@
 Stan na 16.12.2026. Gałąź `multi-tenant` (od `main` @ f663548). Ten plik opisuje, co i dlaczego
 zmieniło się w kodzie oraz co jest ustawione poza repo (Azure, Entra, GitHub).
 
+## DECYZJA 16.12 (później tego dnia): aplikacja per klient
+
+Model zmieniony z "jedna aplikacja multi-tenant dla wszystkich" na "osobna aplikacja na klienta"
+(rozwiązania szyte na miarę, modyfikacje płatne per klient).
+
+- To repo = aplikacja MESco. Static Web App `calm-dune-07b399d10.8.azurestaticapps.net` = hosting MESco.
+- Logowanie: istniejąca rejestracja MESco `SharePoint-List-AddIn-POC`
+  (`7277cae3-d05a-4a6f-8afe-2edb6b9b6365`, single-tenant, tenant MESco `4ad84be0-…`).
+  Dodane do niej redirecty SPA: `taskpane.html`, `dialog.html` i `brk-multihub://` dla adresu Azure
+  (stare redirecty GitHub Pages zostają, bo obecny dodatek nadal z nich korzysta).
+- Zmienne repo GitHub: `CRM_CLIENT_ID` = aplikacja MESco, `CRM_AUTHORITY` = tenant MESco,
+  `CRM_URL_PROD` = adres Azure.
+- Rejestracja multi-tenant "CRM dla Outlooka" (`e50e3638-…`, tenant powerapp) zostaje jako demo.
+- Konfiguracja przez `cfg()` / `crm-config.json` zostaje - rdzeń nie wie, dla kogo działa.
+- Plan: z rdzenia (logowanie, Graph, UI, `cfg()`) powstanie repo-szablon `crm-szablon`;
+  nowy klient = nowe repo z szablonu + własna Static Web App + rejestracja single-tenant
+  w jego tenancie + własny manifest.
+
+Poniższe sekcje opisują stan sprzed tej decyzji (kod jest nadal aktualny).
+
 ## Cel
 
 Jeden dodatek CRM do Outlooka, hostowany na Azure Mateusza, obsługujący wiele organizacji (tenantów).
