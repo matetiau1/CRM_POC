@@ -10,7 +10,8 @@ name: Azure Static Web Apps
 
 on:
   push:
-    branches: [main]
+    # multi-tenant: dopoki main serwuje MESco przez GitHub Pages, produkcja Azure idzie z tej galezi
+    branches: [main, multi-tenant]
   pull_request:
     types: [opened, synchronize, reopened, closed]
     branches: [main]
