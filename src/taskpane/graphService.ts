@@ -5,7 +5,9 @@ import {
   InteractionRequiredAuthError,
 } from "@azure/msal-browser";
 import type { IPublicClientApplication } from "@azure/msal-browser";
-import { msalConfig, graphScopes, SP_HOST, SP_SITE_PATH, SP_LIST_NAME, flowScopes, FLOW_URL, OFERTA_URL } from "./authConfig";
+import { msalConfig, graphScopes, flowScopes, zakresSharePoint } from "./authConfig";
+import { cfg, L, ustawKonfiguracje, zlozKonfiguracje, DOMYSLNA_WITRYNA, PLIK_KONFIGURACJI } from "./tenant";
+import type { KonfiguracjaTenanta } from "./tenant";
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 
@@ -172,7 +174,6 @@ export async function dodajDoKontaktowOutlook(k: KontaktOutlook): Promise<boolea
 
 // Zalaczniki elementow listy - Graph ich nie obsluguje, wiec SharePoint REST
 // z osobnym tokenem dla zasobu SharePoint (zgoda przy pierwszym uzyciu)
-const ZAKRES_SHAREPOINT = [`https://${SP_HOST}/AllSites.Write`];
 
 export type Zalacznik = { nazwa: string; url: string };
 
@@ -183,12 +184,12 @@ async function spRest(listName: string, itemId: string, sciezka: string, init: R
   const listId = await getListId(siteId, listName, graphToken);
   let token: string;
   try {
-    token = await acquire(ZAKRES_SHAREPOINT);
+    token = await acquire([zakresSharePoint(cfg().spHost)]);
   } catch (e: any) {
     throw new Error(`Brak zgody na dostęp do plików SharePoint: ${e?.message ?? e}`);
   }
   const r = await fetch(
-    `https://${SP_HOST}${SP_SITE_PATH}/_api/web/lists(guid'${listId}')/items(${itemId})/AttachmentFiles${sciezka}`,
+    `https://${cfg().spHost}${cfg().sitePath}/_api/web/lists(guid'${listId}')/items(${itemId})/AttachmentFiles${sciezka}`,
     {
       ...init,
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json;odata=nometadata", ...(init.headers ?? {}) },
@@ -206,7 +207,7 @@ async function spRest(listName: string, itemId: string, sciezka: string, init: R
 export async function getZalaczniki(listName: string, itemId: string): Promise<Zalacznik[]> {
   const r = await spRest(listName, itemId, "");
   const dane = (await r.json()) as { value: Array<{ FileName: string; ServerRelativeUrl: string }> };
-  return dane.value.map((z) => ({ nazwa: z.FileName, url: `https://${SP_HOST}${z.ServerRelativeUrl}` }));
+  return dane.value.map((z) => ({ nazwa: z.FileName, url: `https://${cfg().spHost}${z.ServerRelativeUrl}` }));
 }
 
 /** Dodaje plik jako zalacznik elementu listy. Ta sama nazwa = blad SharePointa. */
@@ -421,7 +422,9 @@ async function postFlow(url: string, body: Record<string, string>, po504: string
 
 /** Uruchamia przeplyw Support_TicketCRM_forward_HTTP i zwraca nadany numer zgloszenia. */
 export async function runTicketFlow(p: FlowParams, token?: string): Promise<FlowWynik> {
-  const { res, tresc } = await postFlow(FLOW_URL, {
+  const adres = cfg().przeplywZgloszen;
+  if (!adres) throw new Error("Przepływ zakładania zgłoszeń nie jest skonfigurowany dla tej organizacji");
+  const { res, tresc } = await postFlow(adres, {
     text: p.recordId,
     text_1: p.mailSubject,
     text_2: p.opiekunNazwa,
@@ -452,7 +455,7 @@ export async function runTicketFlow(p: FlowParams, token?: string): Promise<Flow
  * text = OPPSGUID szansy albo TECSGUID, text_1 = IdentyfikatorCompanies. Zwraca numer oferty.
  */
 export async function runOfferFlow(rodzaj: string, guid: string, firmaGuid: string): Promise<string> {
-  const url = OFERTA_URL[rodzaj];
+  const url = cfg().przeplywyOfert[rodzaj];
   if (!url) throw new Error(`Brak generatora oferty dla typu „${rodzaj || "brak"}”`);
   const { tresc } = await postFlow(url, { text: guid, text_1: firmaGuid },
     "Oferta mogła zostać wygenerowana — sprawdź za chwilę załączniki przed ponowną próbą.");
@@ -517,14 +520,15 @@ const MOCK: ListItem[] = [
 let siteIdCache: string | null = null;
 async function getSiteId(token: string): Promise<string> {
   if (!siteIdCache) {
-    const site = await graphGet<{ id: string }>(`/sites/${SP_HOST}:${SP_SITE_PATH}`, token);
+    const site = await graphGet<{ id: string }>(`/sites/${cfg().spHost}:${cfg().sitePath}`, token);
     siteIdCache = site.id;
   }
   return siteIdCache;
 }
 
 const listIdCache = new Map<string, string>();
-async function getListId(siteId: string, name: string, token: string): Promise<string> {
+async function getListId(siteId: string, logiczna: string, token: string): Promise<string> {
+  const name = L(logiczna); // nazwa listy u klienta, np. Staff -> MEScoStaff
   const hit = listIdCache.get(name);
   if (hit) return hit;
   const res = await graphGet<{ value: Array<{ id: string; displayName: string }> }>(
@@ -536,7 +540,7 @@ async function getListId(siteId: string, name: string, token: string): Promise<s
   return res.value[0].id;
 }
 
-export async function getListItems(top = 20, listName = SP_LIST_NAME, query = ""): Promise<ListItem[]> {
+export async function getListItems(top = 20, listName = "Support", query = ""): Promise<ListItem[]> {
   if (USE_MOCK) return MOCK;
   const token = await getToken();
   const siteId = await getSiteId(token);
@@ -556,7 +560,7 @@ export type ColumnDef = {
 };
 
 /** Pelna definicja kolumn listy - takze tych pustych w rekordach. */
-export async function getListColumns(listName = SP_LIST_NAME): Promise<ColumnDef[]> {
+export async function getListColumns(listName = "Support"): Promise<ColumnDef[]> {
   const token = await getToken();
   const siteId = await getSiteId(token);
   const listId = await getListId(siteId, listName, token);
@@ -728,7 +732,7 @@ export async function getOpiekunowie(): Promise<string[]> {
 
   const token = await getToken();
   const siteId = await getSiteId(token);
-  const listId = await getListId(siteId, "MEScoStaff", token);
+  const listId = await getListId(siteId, "Staff", token);
 
   const res = await graphGet<{ value: ListItem[] }>(
     `/sites/${siteId}/lists/${listId}/items?expand=fields&$top=200`,
@@ -975,7 +979,7 @@ export async function getSerwisanci(): Promise<Serwisant[]> {
 
   const token = await getToken();
   const siteId = await getSiteId(token);
-  const listId = await getListId(siteId, "MEScoStaff", token);
+  const listId = await getListId(siteId, "Staff", token);
 
   const res = await graphGet<{ value: ListItem[] }>(
     `/sites/${siteId}/lists/${listId}/items?expand=fields&$top=200`,
@@ -1313,14 +1317,14 @@ export async function getMojMail(): Promise<string> {
  */
 let pracownikCache: Promise<boolean> | null = null;
 
-export function czyPracownikMESco(): Promise<boolean> {
+export function czyPracownik(): Promise<boolean> {
   if (pracownikCache) return pracownikCache;
   pracownikCache = (async () => {
     const token = await getToken();
     const siteId = await getSiteId(token);
-    const listId = await getListId(siteId, "MEScoStaff", token);
+    const listId = await getListId(siteId, "Staff", token);
 
-    const kol = (await getListColumns("MEScoStaff")).find((c) => c.displayName === "Email");
+    const kol = (await getListColumns("Staff")).find((c) => c.displayName === "Email");
     const pole = kol?.name ?? "Email";
 
     const [me, res] = await Promise.all([
@@ -1494,4 +1498,78 @@ export async function getTicketByNumber(nr: number): Promise<ListItem | null> {
     { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" }
   );
   return res.value[0] ?? null;
+}
+
+// ---------------------------------------------------------------- organizacja (tenant)
+
+/** tid z tokenu - dziala tak samo dla NAA, MSAL i tokenu z okna logowania. */
+function tenantZTokenu(token: string): string {
+  const czesc = token.split(".")[1] ?? "";
+  const json = atob(czesc.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(czesc.length / 4) * 4, "="));
+  const tid = String(JSON.parse(json).tid ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(tid)) throw new Error("Token nie zawiera identyfikatora organizacji (tid)");
+  return tid;
+}
+
+let tenantPromise: Promise<KonfiguracjaTenanta> | null = null;
+
+/**
+ * Wczytuje konfiguracje organizacji zalogowanego uzytkownika. Wolac raz, przed pierwszym
+ * uzyciem cfg() - start() w outlook.ts. Rejestr na hostingu jest opcjonalny: bez niego
+ * witryna to <glowny host SharePoint klienta>/sites/CRM.
+ */
+export function zaladujTenanta(): Promise<KonfiguracjaTenanta> {
+  if (!tenantPromise) {
+    tenantPromise = (async () => {
+      const token = await getToken();
+      const tid = tenantZTokenu(token);
+
+      let rejestr: { spHost?: string; sitePath?: string } = {};
+      const r = await fetch(`${window.location.origin}/tenants/${tid}.json`, { cache: "no-cache" });
+      if (r.ok) rejestr = await r.json();
+      else if (r.status !== 404) throw new Error(`Rejestr organizacji: HTTP ${r.status}`);
+
+      let spHost = rejestr.spHost;
+      if (!spHost) {
+        const root = await graphGet<{ siteCollection?: { hostname?: string } }>("/sites/root?$select=siteCollection", token);
+        spHost = root.siteCollection?.hostname;
+        if (!spHost) throw new Error("Nie udało się ustalić adresu SharePoint organizacji");
+      }
+      const sitePath = rejestr.sitePath || DOMYSLNA_WITRYNA;
+
+      const me = await graphGet<{ mail?: string; userPrincipalName?: string }>(
+        "/me?$select=mail,userPrincipalName", token);
+      const domenaUzytkownika = (me.mail || me.userPrincipalName || "").split("@")[1]?.toLowerCase() ?? "";
+
+      // witryna musi istniec - inaczej czytelny komunikat zamiast bledu przy pierwszej liscie
+      let site: { id: string };
+      try {
+        site = await graphGet<{ id: string }>(`/sites/${spHost}:${sitePath}`, token);
+      } catch (e: any) {
+        throw new Error(`Brak witryny CRM ${spHost}${sitePath} albo dostępu do niej (${e?.message ?? e})`);
+      }
+      siteIdCache = site.id;
+
+      let zKlienta: Partial<KonfiguracjaTenanta> = {};
+      const plik = await fetch(`${GRAPH}/sites/${site.id}/drive/root:/${PLIK_KONFIGURACJI}:/content`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (plik.ok) {
+        try {
+          zKlienta = JSON.parse(await plik.text());
+        } catch {
+          throw new Error(`Plik ${PLIK_KONFIGURACJI} w witrynie CRM nie jest poprawnym JSON`);
+        }
+      } else if (plik.status !== 404) {
+        throw new Error(`Odczyt ${PLIK_KONFIGURACJI}: Graph ${plik.status}`);
+      }
+
+      const k = zlozKonfiguracje({ spHost, sitePath, domenaUzytkownika }, zKlienta);
+      ustawKonfiguracje(k);
+      return k;
+    })();
+    // nieudana proba nie blokuje kolejnej (np. po zalogowaniu)
+    tenantPromise.catch(() => { tenantPromise = null; });
+  }
+  return tenantPromise;
 }

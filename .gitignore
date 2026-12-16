@@ -7,3 +7,20 @@ npm-debug.log*
 *.map
 SPEC.md
 STATUS.md
+
+# build w korzeniu (stary hosting GitHub Pages)
+/*.css
+/taskpane.js
+/commands.js
+/dialog.js
+/polyfill.js
+/*.js.LICENSE.txt
+/taskpane.html
+/commands.html
+/dialog.html
+/icon-*.png
+
+# konfiguracje klientow (adresy osob, przeplywy) - trzymane u klienta w SharePoint, nie w repo
+konfiguracja/*.crm-config.json
+!konfiguracja/przyklad.crm-config.json
+.migracja/

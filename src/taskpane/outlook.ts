@@ -5,16 +5,16 @@ import {
   wyczyscCacheFirm, getContactByEmail, createTicket, getSerwisanci, getContactsByCompany,
   getTicketsFiltered, getMojMail, getByCompany, getCompanyByGuid,createListItem, getLookupOptions, getMojaNazwa, deleteListItem,
   getTicketByNumber, getAllCompanies, getChoiceOptions, getAllContacts, wyczyscCacheKontaktow,
-  getLiczbaSupportowRok, getSiteUserId, dodajDoKontaktowOutlook, getFlowToken, opisTokenu, runTicketFlow, runOfferFlow, getCalaLista, getByCompanyWszystkie, getZalaczniki, dodajZalacznik, usunZalacznik, pobierzZalacznik, getPlikiFolderu, getUrlFolderu, utworzFolder, wyslijPlik, usunPlik, getCennik, getOpcjeLookupu, czyPracownikMESco, getZgloszeniaObslugujacego, nazwaWewnetrzna, getCenyTecs, getProgiRabatowe,
+  getLiczbaSupportowRok, getSiteUserId, dodajDoKontaktowOutlook, getFlowToken, opisTokenu, runTicketFlow, runOfferFlow, getCalaLista, getByCompanyWszystkie, getZalaczniki, dodajZalacznik, usunZalacznik, pobierzZalacznik, getPlikiFolderu, getUrlFolderu, utworzFolder, wyslijPlik, usunPlik, getCennik, getOpcjeLookupu, czyPracownik, getZgloszeniaObslugujacego, nazwaWewnetrzna, getCenyTecs, getProgiRabatowe, zaladujTenanta,
 } from "./graphService";
 import type { ListItem, PozycjaCennika, CenaTecs, ProgRabatu } from "./graphService";
 import {
-  toTicket, toCompany, formatData, dniOdZmiany, KOLOR_STATUSU, etykietaStatusu, ticketIdZTematu, Ticket, Company,
+  toTicket, toCompany, formatData, dniOdZmiany, KOLOR_STATUSU, etykietaStatusu, Ticket, Company,
   toContact, Contact, toCompanyFull, CompanyFull, toNota, Nota, toTecs, toSzansa, Szansa,
   toLicencjaTecs, toLicencjaBez, Licencja, toSzkolenie, dniDo, kolorTerminu,
   ETAP_KOLORY, ETAP_SKROTY, rozbijNazwe, plecZImienia, nowyGuid, TecsRow, toProduktTecs, ProduktTecs, toProduktSzansy, ProduktSzansy,
 } from "./crm";
-import { SUPPORT_MAILBOX, POWERAPPS_URL } from "./authConfig";
+import { cfg, wewnetrzny, nrZgloszenia, ticketIdZTematu } from "./tenant";
 import { pobierzPoNip, pelnaNazwa, nipPoprawny } from "./rejestr";
 import {
   root, el, NavId, ustawNaglowek, status, parseGodziny, dataPL, euro, godziny, kopiuj, blysk,
@@ -29,15 +29,34 @@ import { logoZSiatka } from "./siatka";
 
 Office.onReady((info) => {
   if (info.host !== Office.HostType.Outlook) return;
+  void uruchom();
+});
 
+/** Najpierw organizacja (logowanie i konfiguracja tenanta), potem panel. */
+async function uruchom() {
   document.getElementById("sideload-msg")!.style.display = "none";
   document.getElementById("app-body")!.style.display = "block";
+  const ladowanie = el("div", "crm-status", "Wczytywanie...");
+  root().appendChild(ladowanie);
+  try {
+    await zaladujTenanta();
+  } catch (e: any) {
+    console.error("Konfiguracja organizacji:", e);
+    ladowanie.textContent = `Nie udało się wczytać konfiguracji organizacji: ${e?.message ?? e}`;
+    return;
+  }
+  ladowanie.remove();
+  document.getElementById("nav-crm")!.hidden = !cfg().powerAppsUrl;
+  podepnijPanel();
+}
+
+function podepnijPanel() {
 
   document.getElementById("run")!.onclick = () => void odswiez();
   document.getElementById("nav-tickets")!.onclick = () => void pokazZgloszenia();
   document.getElementById("nav-companies")!.onclick = () => void pokazFirmy();
   document.getElementById("nav-contacts")!.onclick = () => void pokazKontakty();
-  document.getElementById("nav-crm")!.onclick = () => window.open(POWERAPPS_URL, "_blank");
+  document.getElementById("nav-crm")!.onclick = () => { const u = cfg().powerAppsUrl; if (u) window.open(u, "_blank"); };
   document.getElementById("nav-hr")!.onclick = () => void pokazHR();
   // wejscie w Szanse zawsze od szans sprzedazy - TECS to przelacznik w srodku
   document.getElementById("nav-szanse")!.onclick = () => {
@@ -55,7 +74,7 @@ Office.onReady((info) => {
   });
 
   void start();
-});
+}
 
 /** Pisanie maila: plansza szans firmy adresata, odswiezana przy zmianie Do/DW. */
 let adresFirmyPisania: string | null = null; // adres, z ktorego znaleziono pokazana firme
@@ -76,7 +95,7 @@ async function start() {
   root().appendChild(el("div", "crm-status", "Wczytywanie..."));
   let handlowiec = false;
   try {
-    handlowiec = await czyPracownikMESco();
+    handlowiec = await czyPracownik();
   } catch (e) {
     console.error("MEScoStaff:", e);
   }
@@ -304,7 +323,8 @@ function mailIdRest(item: Office.MessageRead): string {
  * Skrzynka otwarta jako folder wspoldzielony: adres daje getSharedPropertiesAsync.
  */
 async function czySkrzynkaSupportu(item: Office.MessageRead): Promise<boolean> {
-  const cel = SUPPORT_MAILBOX.toLowerCase();
+  const cel = cfg().skrzynkaSupportu;
+  if (!cel) return false;
   if ((Office.context.mailbox.userProfile.emailAddress ?? "").toLowerCase() === cel) return true;
 
   const it = item as any;
@@ -342,8 +362,8 @@ function karta(t: Ticket): HTMLElement {
 
   const top = el("div", "crm-card-top");
   top.appendChild(zIkona("crm-firma", "firma", t.firma || "(brak firmy)", "Firma").w);
-  const idEl = el("span", "crm-id", `MESco-ID-${t.ticketId}`);
-  zrobKopiowalny(idEl, `[MESco-ID-${t.ticketId}]`, "skopiowano numer");
+  const idEl = el("span", "crm-id", `${nrZgloszenia(t.ticketId)}`);
+  zrobKopiowalny(idEl, `[${nrZgloszenia(t.ticketId)}]`, "skopiowano numer");
   top.appendChild(idEl);
   head.appendChild(top);
 
@@ -537,7 +557,7 @@ function szczegoly(t: Ticket, poZapisie: () => void): HTMLElement {
   let moznaZmienicOpiekuna = false;
   void getMojMail().then((m) => {
     const ja = m.trim().toLowerCase();
-    const moznaEdytowac = ja === ADMIN_KONTAKTOW || (!!t.opiekunMail && ja === t.opiekunMail);
+    const moznaEdytowac = cfg().adminKontaktow.includes(ja) || (!!t.opiekunMail && ja === t.opiekunMail);
     usun.hidden = !moznaEdytowac;
     moznaZmienicOpiekuna = moznaEdytowac;
     opiekunSelect.disabled = !moznaEdytowac;
@@ -545,7 +565,7 @@ function szczegoly(t: Ticket, poZapisie: () => void): HTMLElement {
   usun.onclick = () => {
     ostrzezenie.innerHTML = "";
     ostrzezenie.appendChild(el("div", undefined,
-      `Usunąć zgłoszenie MESco-ID-${t.ticketId}${t.osoba ? ` (${t.osoba})` : ""}? Tej operacji nie da się cofnąć z dodatku.`));
+      `Usunąć zgłoszenie ${nrZgloszenia(t.ticketId)}${t.osoba ? ` (${t.osoba})` : ""}? Tej operacji nie da się cofnąć z dodatku.`));
     const tak = el("button", "crm-btn crm-btn-ostrz", "Usuń zgłoszenie") as HTMLButtonElement;
     const nie = el("button", "crm-btn crm-btn-cichy", "Anuluj") as HTMLButtonElement;
     const rzad = el("div", "crm-akcje");
@@ -884,7 +904,7 @@ async function panelNowego() {
       log(`   OK (${czas()}) HTTP ${wynik.status}: ${wynik.tresc.slice(0, 300)}`);
       box.className = "crm-nowe crm-nowe-ok";
       box.innerHTML = "";
-      wynikZgloszenia(box, true, `Zgłoszenie MESco-ID-${wynik.ticketId} założone`,
+      wynikZgloszenia(box, true, `Zgłoszenie ${nrZgloszenia(wynik.ticketId)} założone`,
         `${wynik.temat || temat} · opiekun: ${wybrany.nazwa}`);
       const odsw = el("button", "crm-btn crm-btn-cichy", "Odśwież listę") as HTMLButtonElement;
       odsw.onclick = () => void pokazZgloszenia();
@@ -1305,7 +1325,7 @@ async function panelZgloszenia() {
  
   const box = el("div", "crm-watek");
   root().insertBefore(box, root().children[1] ?? null);
-  box.appendChild(el("div", "crm-watek-info", `Wczytywanie MESco-ID-${nr}...`));
+  box.appendChild(el("div", "crm-watek-info", `Wczytywanie ${nrZgloszenia(nr)}...`));
  
   let t: Ticket;
   try {
@@ -1314,7 +1334,7 @@ async function panelZgloszenia() {
       box.innerHTML = "";
       box.className = "crm-watek crm-watek-brak";
       box.appendChild(el("div", "crm-watek-info",
-        `Temat wskazuje na MESco-ID-${nr}, ale takiego zgłoszenia nie ma w bazie.`));
+        `Temat wskazuje na ${nrZgloszenia(nr)}, ale takiego zgłoszenia nie ma w bazie.`));
       return;
     }
     t = toTicket(rekord);
@@ -1327,7 +1347,7 @@ async function panelZgloszenia() {
   box.innerHTML = "";
  
   const top = el("div", "crm-watek-top");
-  top.appendChild(el("span", "crm-watek-nr", `MESco-ID-${t.ticketId}`));
+  top.appendChild(el("span", "crm-watek-nr", `${nrZgloszenia(t.ticketId)}`));
   top.appendChild(el("span", "crm-watek-firma", t.firma || ""));
   box.appendChild(top);
  
@@ -1484,7 +1504,7 @@ async function panelZgloszenia() {
       box.className = "crm-watek crm-watek-ok";
       box.innerHTML = "";
       box.appendChild(el("div", "crm-watek-info",
-        `MESco-ID-${t.ticketId} zamknięte · ${g} h`));
+        `${nrZgloszenia(t.ticketId)} zamknięte · ${g} h`));
       const odsw = el("button", "crm-btn crm-btn-cichy", "Odśwież listę") as HTMLButtonElement;
       odsw.onclick = () => void pokazZgloszenia();
       box.appendChild(odsw);
@@ -1520,7 +1540,7 @@ async function pokazZgloszenia() {
   const numer = document.createElement("input");
   numer.type = "search";
   numer.className = "crm-szukaj";
-  numer.placeholder = "nr zgłoszenia, np. 1234 lub MESco-ID-1234";
+  numer.placeholder = `nr zgłoszenia, np. 1234 lub ${nrZgloszenia(1234)}`;
   numer.inputMode = "numeric";
   filtry.appendChild(numer);
 
@@ -1734,8 +1754,8 @@ async function firmaNadawcy(nadawca: string): Promise<Company | null> {
 
 let pokazSzansLicznik = 0;
 
-const DOMENA_MESCO = SUPPORT_MAILBOX.split("@")[1].toLowerCase();
-const zMESco = (adres: string) => adres.endsWith("@" + DOMENA_MESCO);
+/** Adres z wlasnej organizacji (domeny z konfiguracji tenanta), a nie klienta. */
+const zMESco = (adres: string) => wewnetrzny(adres);
 
 /**
  * Adresy klienta w otwartym mailu: nadawca, a gdy pisal ktos z MESco -
@@ -2019,7 +2039,7 @@ async function pokazFirmy(fraza = "", opiekunWybrany = "") {
     void formularzNowejFirmy(root(), () => void pokazFirmy(szukaj.value, wybor.value));
   };
   filtry.appendChild(nowa);
-  czyPracownikMESco().then(
+  czyPracownik().then(
     (ok) => { if (ok) nowa.style.display = ""; },
     (e) => console.error("MEScoStaff:", e)
   );
@@ -2422,8 +2442,7 @@ async function formularzNowejFirmy(miejsce: HTMLElement, anuluj: () => void) {
 
 // ---------------------------------------------------------------- kontakty firmy
 
-// kosz przy kontakcie - tylko dla administratora CRM, jak w Power Apps
-const ADMIN_KONTAKTOW = "mnowakowski@mesco.com.pl";
+// kosz przy kontakcie - tylko dla administratorow CRM (crm-config.json: adminKontaktow), jak w Power Apps
 
 /** Dane firmy do formularza kontaktu - pelne, gdy firma jest otwarta, inaczej z listy. */
 function firmaDoFormularza(c: Company): CompanyFull {
@@ -2592,7 +2611,7 @@ function kartaKontaktu(k: Contact, c: Company, poUsunieciu?: () => void, linkFir
   };
 
   // --- usuwanie: tylko administrator, z potwierdzeniem ---
-  void getMojMail().then((m) => (usun.hidden = m.trim().toLowerCase() !== ADMIN_KONTAKTOW), () => undefined);
+  void getMojMail().then((m) => (usun.hidden = !cfg().adminKontaktow.includes(m.trim().toLowerCase())), () => undefined);
   usun.onclick = () => {
     usun.disabled = true;
     const pyt = el("div", "crm-kk-potwierdz");
@@ -2918,7 +2937,7 @@ async function formularzReczny(
       box.remove();
       komunikat.textContent = "";
       btn.disabled = false;
-      wynikZgloszenia(card, true, `Zgłoszenie MESco-ID-${wynik.ticketId} założone`,
+      wynikZgloszenia(card, true, `Zgłoszenie ${nrZgloszenia(wynik.ticketId)} założone`,
         `${wynik.temat ? wynik.temat + " · " : ""}opiekun: ${opiekunNazwa}`);
     } catch (e: any) {
       log(`   BŁĄD (${sek()}): ${e?.message ?? e}`);
@@ -3440,8 +3459,8 @@ async function zakladkaKontakty(box: HTMLElement, s: HTMLElement, c: Company) {
     // dane nadawcy otwartego maila - chyba ze to ktos z MESco
     const od = (Office.context.mailbox.item as Office.MessageRead | undefined)?.from;
     const mail = (od?.emailAddress ?? "").toLowerCase();
-    const wewnetrzny = mail.endsWith("@" + SUPPORT_MAILBOX.split("@")[1]);
-    const start = mail && !wewnetrzny
+    const zFirmy = wewnetrzny(mail);
+    const start = mail && !zFirmy
       ? { ...rozbijNazwe(od?.displayName ?? ""), email: mail }
       : { imie: "", nazwisko: "", email: "" };
 
@@ -4237,7 +4256,7 @@ async function produktyTecs(miejsce: HTMLElement, t: TecsRow, c: Company, nowaWa
   let poprzednie: ProduktTecs[] = [];
   try {
     const [p, cn, biez, stare] = await Promise.all([
-      czyPracownikMESco().catch(() => false),
+      czyPracownik().catch(() => false),
       getCenyTecs().catch((e) => {
         console.warn("cennik TECS:", e);
         return new Map<string, CenaTecs>();
@@ -4652,12 +4671,8 @@ function formularzProduktuTecs(
 
 // ---------------------------------------------------------------- kody demo
 
-/** Administracja kodow demo - szybki wybor jak w Power Apps (domyslnie Monika). */
-const ADMINI_DEMO = [
-  { krotko: "Monika", nazwa: "Monika Szafarz", mail: "mszafarz@mesco.com.pl" },
-  { krotko: "Ula", nazwa: "Urszula Horzela", mail: "uhorzela@mesco.com.pl" },
-  { krotko: "Magda", nazwa: "Magdalena Turczyńska", mail: "mturczynska@mesco.com.pl" },
-];
+/** Administracja kodow demo - szybki wybor jak w Power Apps (crm-config.json: adminDemo, pierwszy domyslny). */
+const adminiDemo = () => cfg().adminDemo;
 
 const dzisISO = () => {
   const d = new Date();
@@ -5222,8 +5237,8 @@ async function formularzKodowDemo(
 
   // --- administracja ---
   box.appendChild(el("label", "crm-label", "Administracja"));
-  let admin = ADMINI_DEMO[0];
-  chipyWyboru(box, ADMINI_DEMO.map((a) => ({ tekst: a.krotko, wartosc: a })), admin, (a) => (admin = a));
+  let admin = adminiDemo()[0] ?? { krotko: "", nazwa: "", mail: "" };
+  chipyWyboru(box, adminiDemo().map((a) => ({ tekst: a.krotko, wartosc: a })), admin, (a) => (admin = a));
 
   // --- spotkanie / follow-up ---
   const spotkanie = document.createElement("input");
@@ -5902,7 +5917,7 @@ async function produktySzansy(miejsce: HTMLElement, o: Szansa, c: Company, nowaW
   let pozycje: ProduktSzansy[] = [];
   try {
     const [p, cn, pr, it] = await Promise.all([
-      czyPracownikMESco().catch(() => false),
+      czyPracownik().catch(() => false),
       getCenyTecs().catch((e) => {
         console.warn("cennik:", e);
         return new Map<string, CenaTecs>();
@@ -6940,7 +6955,7 @@ async function zakladkaDokumenty(box: HTMLElement, s: HTMLElement, c: Company) {
   box.appendChild(gora);
   wSP.onclick = async () => {
     const url = await getUrlFolderu(sciezka).catch(() => null);
-    window.open(url ?? `https://mescocompl.sharepoint.com/sites/CRMSystemPOC/Shared%20Documents/${KATALOG_KLIENTOW}/` +
+    window.open(url ?? `https://${cfg().spHost}${cfg().sitePath}/Shared%20Documents/${KATALOG_KLIENTOW}/` +
       encodeURIComponent(firma), "_blank");
   };
 
@@ -7978,13 +7993,7 @@ async function pokazKontakty() {
 // ---------------------------------------------------------------- HR: wnioski urlopowe (ekran HR_1 z Power Apps)
 
 // administracja HR - widoki "Wnioski pracownikow" i "Pracownicy" (etap 2 i 3), usuwanie dowolnych wnioskow
-const HR_ADMIN = [
-  "mnowakowski@mesco.com.pl",
-  "mturczynska@mesco.com.pl",
-  "swowra@mesco.com.pl",
-  "uhorzela@mesco.com.pl",
-  "mszafarz@mesco.com.pl",
-];
+const hrAdmin = () => cfg().adminHR; // crm-config.json: adminHR
 const HR_LISTA_PRACOWNIKOW = "HRMain";
 const HR_LISTA_WNIOSKOW = "HRsecond";
 const HR_DOMYSLNY_URLOP = 26;
@@ -8176,7 +8185,7 @@ async function pokazHR() {
   }
   if (wywolanie !== pokazHRLicznik || widok !== "hr") return;
   s.remove();
-  const admin = HR_ADMIN.includes(mojMail.trim().toLowerCase());
+  const admin = hrAdmin().includes(mojMail.trim().toLowerCase());
   if (admin) przelacznikHR();
 
   // --- naglowek: kto i przelozony ---
@@ -8591,7 +8600,7 @@ async function pokazHRWnioskiPracownikow() {
 
   const mojMail = (await getMojMail().catch(() => "")).trim().toLowerCase();
   if (wywolanie !== pokazHRLicznik || widok !== "hr") return;
-  if (!HR_ADMIN.includes(mojMail)) return pokazHR(); // lista adresow to tylko zaslona, ale bez niej nie pokazujemy
+  if (!hrAdmin().includes(mojMail)) return pokazHR(); // lista adresow to tylko zaslona, ale bez niej nie pokazujemy
   przelacznikHR();
   const s = status("Wczytywanie wniosków wszystkich pracowników...");
 
@@ -8810,7 +8819,7 @@ async function pokazHRPracownicy() {
 
   const mojMail = (await getMojMail().catch(() => "")).trim().toLowerCase();
   if (wywolanie !== pokazHRLicznik || widok !== "hr") return;
-  if (!HR_ADMIN.includes(mojMail)) return pokazHR();
+  if (!hrAdmin().includes(mojMail)) return pokazHR();
   przelacznikHR();
   const s = status("Wczytywanie kartoteki...");
 

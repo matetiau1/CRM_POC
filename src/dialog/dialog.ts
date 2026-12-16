@@ -2,18 +2,20 @@
 // Strona otwierana przez Office Dialog API. Loguje uzytkownika i odsyla token do panelu.
 /* global Office, document, window */
 import { PublicClientApplication } from "@azure/msal-browser";
-import { msalConfig, graphScopes, flowScopes, SP_HOST } from "../taskpane/authConfig";
+import { msalConfig, graphScopes, flowScopes, czyZakresSharePoint } from "../taskpane/authConfig";
 
 const dialogRedirect = `${window.location.origin}/dialog.html`;
 
 // Jedyne zakresy, o jakie panel kiedykolwiek prosi (acquire() w graphService.ts) -
 // parametr z URL nie moze wymusic logowania z dowolnym, obcym zakresem.
-const ZNANE_ZAKRESY = new Set([...graphScopes, ...flowScopes, "Contacts.ReadWrite", `https://${SP_HOST}/AllSites.Write`]);
+const ZNANE_ZAKRESY = new Set([...graphScopes, ...flowScopes, "Contacts.ReadWrite"]);
+// AllSites.Write zalezy od organizacji (host SharePoint klienta) - sprawdzany wzorcem
+const znany = (z: string) => ZNANE_ZAKRESY.has(z) || czyZakresSharePoint(z);
 
 // panel moze poprosic o dodatkowy zakres (np. Contacts.ReadWrite) - ?scopes=a b
 const zParametru = new URLSearchParams(window.location.search).get("scopes");
 const zadane = zParametru ? zParametru.split(" ").filter(Boolean) : [];
-const scopes = zadane.length && zadane.every((s) => ZNANE_ZAKRESY.has(s)) ? zadane : graphScopes;
+const scopes = zadane.length && zadane.every(znany) ? zadane : graphScopes;
 
 Office.onReady(async () => {
   try {

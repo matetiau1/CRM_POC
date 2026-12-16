@@ -6,7 +6,7 @@ export type TicketStatus =
 
 export type Ticket = {
   id: string;            // id elementu listy (do edycji)
-  ticketId: number;      // MESco-ID
+  ticketId: number;      // numer zgloszenia (prefiks z konfiguracji)
   firma: string;
   osoba: string;
   osobaMail: string;
@@ -80,11 +80,7 @@ export const ETYKIETA_STATUSU: Record<string, string> = {
 };
 export const etykietaStatusu = (s: string) => ETYKIETA_STATUSU[s] ?? s;
 
-/** Numer zgloszenia z tematu wiadomosci: [MESco-ID-14487] */
-export function ticketIdZTematu(subject: string): number | null {
-  const m = /\[MESco-ID-(\d+)\]/i.exec(subject || "");
-  return m ? Number(m[1]) : null;
-}
+// ticketIdZTematu -> tenant.ts (prefiks numeru zalezy od organizacji)
 // ===== Dopisz na koncu src/taskpane/crm.ts =====
 
 export type Company = {

@@ -1,0 +1,13 @@
+{
+  "nazwa": "Contoso",
+  "listy": { "Staff": "Staff" },
+  "skrzynkaSupportu": "support@contoso.com",
+  "domenyWewnetrzne": ["contoso.com"],
+  "prefiksZgloszenia": "CRM-ID",
+  "adminKontaktow": ["admin@contoso.com"],
+  "adminHR": [],
+  "adminDemo": [],
+  "powerAppsUrl": "",
+  "przeplywZgloszen": "",
+  "przeplywyOfert": {}
+}

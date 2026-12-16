@@ -18,7 +18,6 @@
     <AppDomain>https://login.live.com</AppDomain>
     <AppDomain>https://login.windows.net</AppDomain>
     <AppDomain>https://account.live.com</AppDomain>
-    <AppDomain>https://mescocompl.sharepoint.com</AppDomain>
   </AppDomains>
   <Hosts>
     <Host Name="Mailbox" />

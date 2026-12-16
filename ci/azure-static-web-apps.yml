@@ -1,0 +1,49 @@
+# Build dodatku i wdrozenie na Azure Static Web Apps.
+# Push do main = produkcja; pull request = osobne srodowisko podgladu z wlasnym adresem.
+#
+# Ustaw w GitHub (Settings -> Secrets and variables -> Actions):
+#   sekret   AZURE_STATIC_WEB_APPS_API_TOKEN  - token wdrozeniowy ze Static Web App (Overview -> Manage deployment token)
+#   zmienna  CRM_CLIENT_ID                    - Application (client) ID rejestracji multi-tenant
+#   zmienna  CRM_AUTHORITY                    - https://login.microsoftonline.com/organizations
+#   zmienna  CRM_URL_PROD                     - adres hostingu ze ukosnikiem na koncu, np. https://crm.twojadomena.pl/
+name: Azure Static Web Apps
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+
+jobs:
+  build_and_deploy:
+    if: github.event_name == 'push' || github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          CRM_CLIENT_ID: ${{ vars.CRM_CLIENT_ID }}
+          CRM_AUTHORITY: ${{ vars.CRM_AUTHORITY }}
+          CRM_URL_PROD: ${{ vars.CRM_URL_PROD }}
+      - uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: upload
+          app_location: dist
+          skip_app_build: true
+
+  close_pull_request:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          action: close
