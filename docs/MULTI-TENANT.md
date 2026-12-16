@@ -121,10 +121,10 @@ sekret `AZURE_STATIC_WEB_APPS_API_TOKEN`.
 ## Do zrobienia
 
 - [ ] Push `multi-tenant`, sprawdzić workflow i czy `taskpane.html` / `manifest.xml` odpowiadają na Azure.
-- [ ] Zgoda admina w MESco: `https://login.microsoftonline.com/4ad84be0-f918-4dfa-8006-a408554ec666/adminconsent?client_id=e50e3638-dc80-478a-bae2-d3112970b597`
-- [ ] Wgrać `konfiguracja/mesco.crm-config.json` (lokalnie, poza gitem) jako `crm-config.json`
-      do Dokumentów witryny CRMSystemPOC. Bez tego nowa wersja nie rozpozna `[MESco-ID-…]`
-      i nie pokaże funkcji administratorów.
+- [x] ~~Zgoda admina w MESco~~ - nieaktualne: MESco loguje się własną rejestracją single-tenant.
+- [x] `crm-config.json` MESco wgrany 16.12 do `/sites/CRMSystemPOC/Shared Documents/crm-config.json`
+      (zweryfikowany SHA-256 z `konfiguracja/mesco.crm-config.json`). Do zrobienia: ograniczyć edycję pliku
+      do administratora (reszta tylko odczyt) - plik decyduje, kto jest adminem w dodatku.
 - [ ] Manifest testowy z innym `<Id>` i nazwą, żeby zainstalować obok obecnej wersji MESco.
 - [ ] Branding produktu: `DisplayName`/`ProviderName`/etykiety w manifeście, logo z siatką MES
       (`siatka.ts`), prefiks logów `[CRM-MESco]` w `tryb.ts`.
