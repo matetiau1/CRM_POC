@@ -1270,6 +1270,7 @@ async function formularzKontaktu(
       const pola: Record<string, unknown> = {
         ContactGUID: nowyGuid(),
         IdentyfikatorCompanies: firma.guid,
+        FirmaRefLookupId: Number(firma.id),
         Imi_x0119_: imie.value.trim(),
         Nazwisko: nazwisko.value.trim(),
         Email: mail,
